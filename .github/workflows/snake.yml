@@ -1,0 +1,56 @@
+name: Contribution snake
+
+# Draws the existing contribution graph. The result goes to the separate
+# "output" branch as github-actions[bot], so it never adds contributions.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/snake.yml"]
+
+permissions: {}
+
+concurrency:
+  group: snake
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # needed only to push the "output" branch
+    steps:
+      - name: Generate snake
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b # v3.5.0
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: dist/snake.svg?color_snake=#00FF88&color_dots=#141C18,#0B3D28,#0A6B43,#06A866,#7DFFC2
+
+      - name: Add dark background
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+          p = Path("dist/snake.svg")
+          s = p.read_text(encoding="utf-8")
+          x, y, w, h = re.search(r'viewBox="([-\d. ]+)"', s)[1].split()
+          bg = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="#060807"/>'
+          s, n = re.subn(r"(<svg\b[^>]*>)", lambda m: m[1] + bg, s, count=1)
+          assert n == 1
+          p.write_text(s, encoding="utf-8")
+          EOF
+
+      - name: Publish to output branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          git init -q -b output
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add snake.svg
+          git commit -q -m "Update contribution snake"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" output
